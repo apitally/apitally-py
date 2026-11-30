@@ -23,6 +23,7 @@ __all__ = ["init"]
 
 logger = logging.getLogger(__name__)
 
+# Methods that Starlette's HTTPEndpoint routes to same-named handler methods, excluding HEAD and OPTIONS
 HTTP_ENDPOINT_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "QUERY")
 
 
