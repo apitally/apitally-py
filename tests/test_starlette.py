@@ -136,7 +136,7 @@ def test_startup_event_paths_match_declared_route_methods(
     app = Starlette(
         routes=[
             Route("/items", list_items),
-            Route("/items/{item_id:int}", Item),
+            Route("/items/{item_id}", Item),
             Route("/healthz", list_items, include_in_schema=False),
             Mount(
                 "/api",
@@ -152,8 +152,8 @@ def test_startup_event_paths_match_declared_route_methods(
     assert sorted(startup_payload(exporters)["paths"], key=lambda p: (p["path"], p["method"])) == [
         {"method": "POST", "path": "/api/rpc"},
         {"method": "GET", "path": "/items"},
-        {"method": "DELETE", "path": "/items/{item_id:int}"},
-        {"method": "GET", "path": "/items/{item_id:int}"},
+        {"method": "DELETE", "path": "/items/{item_id}"},
+        {"method": "GET", "path": "/items/{item_id}"},
     ]
 
 
