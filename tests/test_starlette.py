@@ -10,11 +10,13 @@ from opentelemetry import context as otel_context
 from opentelemetry.instrumentation.starlette import StarletteInstrumentor
 from opentelemetry.trace import SpanKind, StatusCode
 from starlette.applications import Starlette
+from starlette.endpoints import HTTPEndpoint
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, StreamingResponse
-from starlette.routing import Mount, Route
+from starlette.routing import Mount, Route, request_response
 from starlette.testclient import TestClient
 
 import apitally
@@ -116,6 +118,43 @@ def test_mounted_route_includes_mount_prefix(
     assert span.name == "GET /admin/users"
     assert unwrap(span.attributes)["http.route"] == "/admin/users"
     assert point_attributes(point)["http.route"] == "/admin/users"
+
+
+def test_startup_event_paths_match_declared_route_methods(
+    exporters: InMemoryExporters, monkeypatch: pytest.MonkeyPatch
+):
+    async def list_items(request: Request) -> JSONResponse:
+        return JSONResponse([])
+
+    class Item(HTTPEndpoint):
+        async def get(self, request: Request) -> JSONResponse:
+            return JSONResponse({})
+
+        async def delete(self, request: Request) -> JSONResponse:
+            return JSONResponse({})
+
+    app = Starlette(
+        routes=[
+            Route("/items", list_items),
+            Route("/items/{item_id:int}", Item),
+            Route("/healthz", list_items, include_in_schema=False),
+            Mount(
+                "/api",
+                routes=[Route("/rpc", CORSMiddleware(request_response(list_items)), methods=["POST", "OPTIONS"])],
+            ),
+        ]
+    )
+    init(app, monkeypatch)
+    with TestClient(app):
+        pass
+
+    # Exact list: pins the exclusion of HEAD/OPTIONS methods and of routes hidden from the schema
+    assert sorted(startup_payload(exporters)["paths"], key=lambda p: (p["path"], p["method"])) == [
+        {"method": "POST", "path": "/api/rpc"},
+        {"method": "GET", "path": "/items"},
+        {"method": "DELETE", "path": "/items/{item_id:int}"},
+        {"method": "GET", "path": "/items/{item_id:int}"},
+    ]
 
 
 def test_request_body_captured_and_redacted(
