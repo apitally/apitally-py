@@ -8,8 +8,7 @@ from opentelemetry.util.http import get_excluded_urls
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.errors import ServerErrorMiddleware
-from starlette.routing import Match
-from starlette.schemas import SchemaGenerator
+from starlette.routing import Match, Route
 
 from apitally.shared import activation, config, startup
 from apitally.shared.asgi import ApitallyASGIMiddleware, ExceptionRecordingMiddleware, get_default_span_details
@@ -23,6 +22,9 @@ if TYPE_CHECKING:
 __all__ = ["init"]
 
 logger = logging.getLogger(__name__)
+
+# Methods that Starlette's HTTPEndpoint routes to same-named handler methods, excluding HEAD and OPTIONS
+HTTP_ENDPOINT_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "QUERY")
 
 
 def init(
@@ -45,7 +47,7 @@ def init(
         _instrument_app(app)
         startup.set_app_info(
             framework="starlette",
-            paths=lambda: _get_paths(app),
+            paths=lambda: _get_paths(app.routes),
             versions=startup.resolve_versions(app_version, starlette="starlette"),
         )
     except Exception:  # pragma: no cover
@@ -123,6 +125,17 @@ def _resolve_route(scope: Scope, routes: list[BaseRoute] | None = None) -> str |
     return None  # pragma: no cover
 
 
-def _get_paths(app: Starlette) -> list[dict[str, str]]:
-    endpoints = SchemaGenerator({}).get_endpoints(app.routes)
-    return [{"method": endpoint.http_method.upper(), "path": endpoint.path} for endpoint in endpoints]
+def _get_paths(routes: list[BaseRoute], prefix: str = "") -> list[dict[str, str]]:
+    paths = []
+    for route in routes:
+        if (sub_routes := getattr(route, "routes", None)) is not None:
+            paths.extend(_get_paths(sub_routes, prefix + getattr(route, "path", "")))
+        elif isinstance(route, Route) and route.include_in_schema:
+            # HTTPEndpoint subclasses declare their methods as handler methods instead of on the route
+            methods = route.methods or [m for m in HTTP_ENDPOINT_METHODS if hasattr(route.endpoint, m.lower())]
+            paths.extend(
+                {"method": method, "path": prefix + route.path}
+                for method in sorted(methods)
+                if method not in ("HEAD", "OPTIONS")
+            )
+    return paths
