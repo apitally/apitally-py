@@ -55,11 +55,24 @@ def create_app() -> Starlette:
     async def get_file(request: Request) -> JSONResponse:
         return JSONResponse({"name": request.path_params["name"]})
 
+    async def healthz(request: Request) -> JSONResponse:
+        return JSONResponse({"status": "ok"})
+
+    class User(HTTPEndpoint):
+        async def get(self, request: Request) -> JSONResponse:
+            return JSONResponse({})
+
+        async def delete(self, request: Request) -> JSONResponse:
+            return JSONResponse({})
+
     return Starlette(
         routes=[
             Route("/items/{item_id}", get_item),
             Route("/items", create_item, methods=["POST"]),
             Route("/error", error),
+            Route("/healthz", healthz, include_in_schema=False),
+            Route("/users/{user_id}", User),
+            Route("/rpc", CORSMiddleware(request_response(create_item)), methods=["POST", "OPTIONS"]),
             # A parameterised route in an earlier sibling mount must not capture /admin/users
             Mount("/files", routes=[Route("/{name}", get_file)]),
             Mount("/admin", routes=[Route("/users", list_users)]),
@@ -79,7 +92,7 @@ def init(app: Starlette, monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> None
     apitally.init(app, write_token=WRITE_TOKEN, **kwargs)
 
 
-def test_request_flow_span_histogram_and_startup_event(
+def test_request_exports_span_with_route_and_records_metrics(
     app: Starlette, exporters: InMemoryExporters, monkeypatch: pytest.MonkeyPatch
 ):
     init(app, monkeypatch)
@@ -98,10 +111,6 @@ def test_request_flow_span_histogram_and_startup_event(
     assert point_attributes(point)["http.route"] == "/items/{item_id}"
     assert point_attributes(point)["http.request.method"] == "GET"
 
-    payload = startup_payload(exporters)
-    assert payload["framework"] == "starlette"
-    assert "starlette" in payload["versions"]
-    assert {"method": "GET", "path": "/items/{item_id}"} in payload["paths"]
     (record,) = [r for r in exported_log_records(exporters) if r.body == "handling item"]
     assert unwrap(record.attributes)["apitally.request.server_span_id"] == format(span.context.span_id, "016x")
 
@@ -120,40 +129,27 @@ def test_mounted_route_includes_mount_prefix(
     assert point_attributes(point)["http.route"] == "/admin/users"
 
 
-def test_startup_event_paths_match_declared_route_methods(
-    exporters: InMemoryExporters, monkeypatch: pytest.MonkeyPatch
+def test_startup_event_paths_match_routes(
+    app: Starlette, exporters: InMemoryExporters, monkeypatch: pytest.MonkeyPatch
 ):
-    async def list_items(request: Request) -> JSONResponse:
-        return JSONResponse([])
-
-    class Item(HTTPEndpoint):
-        async def get(self, request: Request) -> JSONResponse:
-            return JSONResponse({})
-
-        async def delete(self, request: Request) -> JSONResponse:
-            return JSONResponse({})
-
-    app = Starlette(
-        routes=[
-            Route("/items", list_items),
-            Route("/items/{item_id}", Item),
-            Route("/healthz", list_items, include_in_schema=False),
-            Mount(
-                "/api",
-                routes=[Route("/rpc", CORSMiddleware(request_response(list_items)), methods=["POST", "OPTIONS"])],
-            ),
-        ]
-    )
-    init(app, monkeypatch)
+    init(app, monkeypatch, app_version="1.2.3")
     with TestClient(app):
         pass
 
+    payload = startup_payload(exporters)
+    assert payload["framework"] == "starlette"
+    assert "starlette" in payload["versions"]
+    assert payload["versions"]["app"] == "1.2.3"
     # Exact list: pins the exclusion of HEAD/OPTIONS methods and of routes hidden from the schema
-    assert sorted(startup_payload(exporters)["paths"], key=lambda p: (p["path"], p["method"])) == [
-        {"method": "POST", "path": "/api/rpc"},
-        {"method": "GET", "path": "/items"},
-        {"method": "DELETE", "path": "/items/{item_id}"},
+    assert sorted(payload["paths"], key=lambda p: (p["path"], p["method"])) == [
+        {"method": "GET", "path": "/admin/users"},
+        {"method": "GET", "path": "/error"},
+        {"method": "GET", "path": "/files/{name}"},
+        {"method": "POST", "path": "/items"},
         {"method": "GET", "path": "/items/{item_id}"},
+        {"method": "POST", "path": "/rpc"},
+        {"method": "DELETE", "path": "/users/{user_id}"},
+        {"method": "GET", "path": "/users/{user_id}"},
     ]
 
 
