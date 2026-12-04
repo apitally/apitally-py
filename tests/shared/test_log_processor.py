@@ -212,13 +212,14 @@ def test_shutdown_flushes_queued_logs(log_exporter: InMemoryLogRecordExporter):
     tracer_provider = TracerProvider()
     tracer_provider.add_span_processor(span_processor)
     logger_provider = LoggerProvider()
-    log_processor = ApitallyLogRecordProcessor(BatchLogRecordProcessor(log_exporter), span_processor)
-    logger_provider.add_log_record_processor(log_processor)
+    logger_provider.add_log_record_processor(
+        ApitallyLogRecordProcessor(BatchLogRecordProcessor(log_exporter), span_processor)
+    )
     install_root_handler(logger_provider, span_processor)
     with tracer_provider.get_tracer("test").start_as_current_span("GET /items", kind=SpanKind.SERVER):
         logging.getLogger("myapp").warning("during request")
     assert log_exporter.get_finished_logs() == ()  # released to the batch processor, still queued
-    log_processor.shutdown(timeout_millis=1000)  # newer SDK versions pass timeout_millis
+    logger_provider.shutdown()
     (exported,) = log_exporter.get_finished_logs()
     assert exported.log_record.body == "during request"
 
