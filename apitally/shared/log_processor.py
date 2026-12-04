@@ -229,7 +229,7 @@ class ApitallyLogRecordProcessor(LogRecordProcessor):
             for log_record in buffer:
                 self.downstream.on_emit(log_record)
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
         # Pending requests' SERVER spans can never export after shutdown, so their records are unreachable
         self.pending.clear()
         self.downstream.shutdown()
