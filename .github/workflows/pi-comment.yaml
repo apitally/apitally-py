@@ -50,7 +50,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "26"
-      - uses: shaftoe/pi-coding-agent-action@c9c89dcabbf612ab2a528acfad8785a8075e22f3 # v2.30.2
+      - uses: shaftoe/pi-coding-agent-action@63671c46f45edadc66938a67fa13c590773f803f # v2.31.0
         with:
           github_token: ${{ github.token }}
           provider: openrouter
