@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from opentelemetry.util.types import Attributes as SpanAttributes
     from psycopg import AsyncConnection as PsycopgAsyncConnection  # ty: ignore[import-not-found]
     from psycopg import Connection as PsycopgConnection  # ty: ignore[import-not-found]
-    from psycopg2._psycopg import connection as Psycopg2Connection
+    from psycopg2._psycopg import connection as Psycopg2Connection  # ty: ignore[import-not-found]
     from sqlalchemy import Engine as SQLAlchemyEngine  # ty: ignore[import-not-found]
     from sqlalchemy.ext.asyncio import AsyncEngine as SQLAlchemyAsyncEngine  # ty: ignore[import-not-found]
 
