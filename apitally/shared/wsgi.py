@@ -95,7 +95,16 @@ class ApitallyWSGIMiddleware:
             return None
         if content_length > MAX_BODY_SIZE:
             return BODY_TOO_LARGE
-        body = environ["wsgi.input"].read(content_length)
+        # A socket-backed wsgi.input may return fewer bytes than requested before EOF
+        chunks = []
+        remaining = content_length
+        while remaining > 0:
+            chunk = environ["wsgi.input"].read(remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        body = b"".join(chunks)
         environ["wsgi.input"] = io.BytesIO(body)
         return body
 

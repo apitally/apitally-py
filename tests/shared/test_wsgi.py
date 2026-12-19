@@ -28,12 +28,15 @@ if TYPE_CHECKING:
 
 
 class SpyInput:
-    def __init__(self, data: bytes) -> None:
+    def __init__(self, data: bytes, max_chunk: int | None = None) -> None:
         self.stream = io.BytesIO(data)
         self.read_count = 0
+        self.max_chunk = max_chunk
 
     def read(self, size: int = -1) -> bytes:
         self.read_count += 1
+        if self.max_chunk is not None and (size < 0 or size > self.max_chunk):
+            size = self.max_chunk
         return self.stream.read(size)
 
 
@@ -156,6 +159,26 @@ def test_captured_body_reemitted_and_redacted(tracer: Tracer, span_exporter: InM
 
     assert received["body"] == body
     assert json.loads(str(attributes["apitally.request.body"])) == {"password": REDACTED, "item": "x"}
+
+
+def test_app_receives_full_body_when_input_stream_returns_short_reads(
+    tracer: Tracer, span_exporter: InMemorySpanExporter
+):
+    set_config(write_token=WRITE_TOKEN, capture_request_body=True)
+    body = b'{"item": "x", "note": "hello world"}'
+    received: dict[str, bytes] = {}
+
+    def app(environ: WSGIEnvironment, start_response: StartResponse) -> list[bytes]:
+        received["body"] = environ["wsgi.input"].read(int(environ["CONTENT_LENGTH"]))
+        start_response("200 OK", [("Content-Type", "text/plain")])
+        return [b"ok"]
+
+    environ = make_environ(method="POST", body=body, content_type="application/json", content_length=str(len(body)))
+    environ["wsgi.input"] = SpyInput(body, max_chunk=5)
+    attributes = run_request(ApitallyWSGIMiddleware(app), environ, tracer, span_exporter)
+
+    assert received["body"] == body
+    assert json.loads(str(attributes["apitally.request.body"])) == {"item": "x", "note": "hello world"}
 
 
 def test_redaction_failure_after_parse_fails_closed(
