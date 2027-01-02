@@ -54,7 +54,7 @@ jobs:
           gh run watch "$RUN_ID" > /dev/null
           gh run view "$RUN_ID" --log-failed > "$RUNNER_TEMP/failed-ci.log"
       - name: Investigate and fix CI failure
-        uses: shaftoe/pi-coding-agent-action@63671c46f45edadc66938a67fa13c590773f803f # v2.31.0
+        uses: shaftoe/pi-coding-agent-action@2b1495961882c5f9982dd4eeb379f89852261ad1 # v2.32.0
         with:
           github_token: ${{ github.token }}
           provider: openrouter
